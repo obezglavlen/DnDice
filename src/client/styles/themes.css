@@ -1,0 +1,64 @@
+:root,
+:root[data-theme="parchment"] {
+  color-scheme: light;
+  --ground: #eee6d6;
+  --paper: #faf6ed;
+  --panel: #f8f2e6;
+  --inset: #f0e8d8;
+  --ink: #302b27;
+  --muted: #6b6055;
+  --line: #b6a58d;
+  --line-soft: #d7cbb7;
+  --accent: #782c3e;
+  --accent-hover: #602131;
+  --accent-ink: #fff7ed;
+  --accent-wash: #eee0dd;
+  --danger: #8d2d2b;
+  --success: #365f47;
+  --focus: #8e344b;
+  --panel-radius: 10px 3px 9px 3px;
+  --control-radius: 5px;
+  --stamp-radius: 3px;
+  --panel-shadow: 0 4px 0 #dfd5c3, 0 10px 28px #34261908;
+  --button-shadow: 0 2px 0 #b4a48e;
+  --frame-width: 1px;
+  --stamp-style: double;
+  --heading-tracking: -0.035em;
+}
+:root[data-theme="obsidian"] {
+  color-scheme: dark;
+  --ground: #111719;
+  --paper: #1a2225;
+  --panel: #1d262a;
+  --inset: #151d20;
+  --ink: #f2e9d8;
+  --muted: #bab5a9;
+  --line: #626b70;
+  --line-soft: #39464c;
+  --accent: #edb45a;
+  --accent-hover: #ffd38b;
+  --accent-ink: #151a1c;
+  --accent-wash: #373228;
+  --danger: #ff9c91;
+  --success: #a5c69c;
+  --focus: #f5c36e;
+  --panel-radius: 0px;
+  --control-radius: 0px;
+  --stamp-radius: 0px;
+  --panel-shadow: 5px 5px 0 #070d0f;
+  --button-shadow: 2px 2px 0 #080e10;
+  --frame-width: 2px;
+  --stamp-style: solid;
+  --heading-tracking: -0.015em;
+}
+:root[data-theme="obsidian"] .panel { border-top: 3px solid var(--line); }
+:root[data-theme="obsidian"] .brand-seal,
+:root[data-theme="obsidian"] .initial-monogram { border-radius: 0; transform: none; border: 1px solid var(--accent); }
+:root[data-theme="obsidian"] .journal-mark { border-radius: 0; transform: none; border-style: solid; }
+:root[data-theme="obsidian"] .journal-entry { border-left: 0; border-bottom: 1px solid var(--line); }
+:root[data-theme="obsidian"] .identity-strip { border-top: 2px solid var(--accent); border-bottom: 1px solid var(--line); }
+:root[data-theme="obsidian"] .roll-card { border-top: 2px solid var(--line); border-radius: 0; }
+:root[data-theme="obsidian"] .die-face { border-radius: 0; border-bottom-width: 3px; }
+:root[data-theme="obsidian"] .journal-empty { border-style: solid; border-radius: 0; }
+:root[data-theme="obsidian"] .quick-roll { border-top: 3px solid var(--accent); }
+:root[data-theme="obsidian"] .stamp { font-family: Consolas, monospace; text-transform: uppercase; letter-spacing: .04em; }

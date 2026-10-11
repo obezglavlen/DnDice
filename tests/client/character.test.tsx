@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { CharacterPage } from '../../src/client/pages/CharacterPage.js';
+import { PresetEditor } from '../../src/client/components/PresetEditor.js';
+import { CharacterPanel } from '../../src/client/components/CharacterPanel.js';
+import type { Character, RoomSnapshot } from '../../src/shared/contracts.js';
+it('exposes separate attack and damage buttons but disables a missing modifier reference', () => {
+  const hero: Character = { ...character, presets: [{ id: 'sword', version: 1, name: 'Sword', steps: [{ name: 'Attack', expression: 'd20', modifierKey: 'missing', mode: 'normal' }, { name: 'Damage', expression: 'd6', mode: 'normal' }] }] };
+  const snapshot: RoomSnapshot = { room: { id: 'r', title: 'Table', gmId: 'gm', version: 1, archived: false }, members: [{ sessionId: 'me', displayName: 'Mira', characterId: 'hero', present: true }], rolls: [], initiative: { entries: [], round: 0, activeId: null, version: 1 }, sharedNote: { text: '', version: 1 }, privateNote: { text: '', version: 1 } };
+  const roll = vi.fn();
+  render(<CharacterPanel session={{ id: 'me', displayName: 'Mira' }} characters={[hero]} snapshot={snapshot} onAttach={vi.fn()} onNavigate={vi.fn()} onRoll={roll} />);
+  expect(screen.getByRole('button', { name: 'Sword: Attack' })).toBeDisabled();
+  expect(screen.getByText(/Missing modifier: missing/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sword: Damage' }));
+  expect(roll).toHaveBeenCalledWith({ presetId: 'sword', stepIndex: 1, characterId: 'hero', mode: 'normal' });
+});
+const character = { id: 'hero', ownerId: 'me', version: 3, name: 'Mira', ancestry: 'Human', className: 'Ranger', level: 2, hp: 12, maxHp: 18, ac: 14, speed: 30, modifiers: { strength: 2 }, presets: [] };
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('saves manual character fields with a version guard and preserves a rejected draft', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(character))).mockResolvedValueOnce(new Response(JSON.stringify({ code: 'STALE_VERSION', message: 'stale' }), { status: 409 }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<CharacterPage characterId="hero" />);
+  const name = await screen.findByLabelText('Character name');
+  fireEvent.change(name, { target: { value: 'Mira of the north' } });
+  fireEvent.change(screen.getByLabelText('Current HP'), { target: { value: '10' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save character' }));
+  await screen.findByText(/Your draft is kept/);
+  expect(name).toHaveValue('Mira of the north');
+  const body = JSON.parse(fetcher.mock.calls[1][1].body);
+  expect(body).toMatchObject({ version: 3, hp: 10, name: 'Mira of the north', modifiers: { strength: 2 } });
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+});
+it('rejects negative HP before issuing a character save', async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(character))); vi.stubGlobal('fetch', fetcher);
+  render(<CharacterPage />);
+  fireEvent.change(screen.getByLabelText('Character name'), { target: { value: 'Mira' } });
+  fireEvent.change(screen.getByLabelText('Current HP'), { target: { value: '-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save character' }));
+  await screen.findByText(/HP must be an integer between 0 and 1000000/);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+it('refreshes a conflicted action revision without discarding its edited name', async () => {
+  const preset = { id: 'bow', version: 2, name: 'Bow', steps: [{ name: 'Attack', expression: 'd20', mode: 'normal' as const }] };
+  const latest = { ...character, presets: [{ ...preset, version: 3 }] };
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ code: 'STALE_VERSION', message: 'stale' }), { status: 409 })).mockResolvedValueOnce(new Response(JSON.stringify(latest)));
+  vi.stubGlobal('fetch', fetcher);
+  render(<PresetEditor character={{ ...character, presets: [preset] }} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Bow action' }));
+  fireEvent.change(screen.getByLabelText('Action name'), { target: { value: 'Longbow' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save action' }));
+  await screen.findByText(/Your draft is kept/);
+  fireEvent.click(screen.getByRole('button', { name: 'Load latest action (keep draft)' }));
+  await screen.findByText(/Latest action revision loaded/);
+  expect(screen.getByLabelText('Action name')).toHaveValue('Longbow');
+  expect(fetcher.mock.calls[1][0]).toBe('/api/characters/hero');
+});
+it('creates a named attack and damage action linked to the saved strength modifier', async () => {
+  const preset = { id: 'sword', version: 1, name: 'Sword', steps: [{ name: 'Attack', expression: 'd20', modifierKey: 'strength', bonus: 1, mode: 'normal' }, { name: 'Damage', expression: 'd6', mode: 'normal' }] };
+  const refreshed = { ...character, version: 4, presets: [preset] };
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(preset))).mockResolvedValueOnce(new Response(JSON.stringify(refreshed)));
+  vi.stubGlobal('fetch', fetcher);
+  const saved = vi.fn();
+  render(<PresetEditor character={character} onSaved={saved} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New action' }));
+  fireEvent.change(screen.getByLabelText('Action name'), { target: { value: 'Sword' } });
+  fireEvent.change(screen.getByLabelText('Step 1 name'), { target: { value: 'Attack' } });
+  fireEvent.change(screen.getByLabelText('Step 1 modifier'), { target: { value: 'strength' } });
+  fireEvent.change(screen.getByLabelText('Step 1 flat bonus'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add damage step' }));
+  fireEvent.change(screen.getByLabelText('Step 2 expression'), { target: { value: 'd6' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save action' }));
+  await waitFor(() => expect(saved).toHaveBeenCalledWith(refreshed));
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ name: 'Sword', steps: preset.steps });
+});

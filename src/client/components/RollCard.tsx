@@ -1,0 +1,13 @@
+import type { RollReceipt } from '../../shared/contracts.js';
+export interface RollCardProps { receipt: RollReceipt; onReplay?(receipt: RollReceipt): void }
+const signed = (value: number) => value < 0 ? `−${Math.abs(value)}` : `+${value}`;
+export function RollCard({ receipt, onReplay }: RollCardProps) {
+  const groups = [...new Set(receipt.dice.map(die => die.termIndex))];
+  return <article className="roll-card" data-testid="roll-card" data-roll-id={receipt.id} data-total={receipt.total} aria-label={`${receipt.authorName}, ${receipt.label}, total ${receipt.total}`}>
+    <div className="receipt-top"><div><span className="receipt-author">{receipt.characterName || receipt.authorName}</span>{receipt.characterName && <span className="small muted"> · {receipt.authorName}</span>}<h3>{receipt.label}</h3></div><div className="receipt-meta"><span className="stamp">{receipt.visibility === 'gm' ? 'GM-only · you & GM' : 'Public'}</span><time dateTime={receipt.createdAt}>{new Date(receipt.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div></div>
+    <div className="receipt-result"><div><span className="eyebrow">Resolved roll · {receipt.mode}</span><code className="resolved-expression">{receipt.expression}</code></div><div className="roll-total"><span className="small">Total</span><strong>{receipt.total}</strong></div></div>
+    <div className="receipt-breakdown">{groups.map(term => <div className="dice-term" key={term}><span className="term-label">Term {term + 1} · d{receipt.dice.find(die => die.termIndex === term)!.sides}</span><div className="die-values">{receipt.dice.filter(die => die.termIndex === term).map((die, index) => <span key={index} className={`die-face ${die.kept ? 'kept' : 'discarded'}`}><strong>{die.sign < 0 ? `−${die.value}` : String(die.value)}</strong><span>{die.kept ? 'Kept' : 'Discarded'}</span></span>)}</div></div>)}<div className="flat-contribution"><span>Flat modifier</span><strong>{signed(receipt.flatModifier)}</strong></div></div>
+    <details className="receipt-details"><summary>Receipt details</summary><dl><dt>Submitted</dt><dd><code>{receipt.originalExpression}</code></dd><dt>Resolved</dt><dd><code>{receipt.expression}</code></dd><dt>Calculation</dt><dd>{receipt.dice.filter(die => die.kept).map(die => signed(die.sign * die.value)).join(' ')} {signed(receipt.flatModifier)} = {receipt.total}</dd><dt>Receipt ID</dt><dd className="receipt-id">{receipt.id}</dd><dt>Room order</dt><dd>#{receipt.sequence}</dd><dt>Accepted</dt><dd>{new Date(receipt.createdAt).toLocaleString()}</dd></dl></details>
+    {onReplay && <button type="button" className="quiet replay-button" onClick={() => onReplay(receipt)}>Replay animation</button>}
+  </article>;
+}

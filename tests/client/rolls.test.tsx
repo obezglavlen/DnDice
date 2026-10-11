@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QuickRoll } from '../../src/client/components/QuickRoll.js';
+import { RollCard } from '../../src/client/components/RollCard.js';
+import { RollFeed } from '../../src/client/components/RollFeed.js';
+it('loads older history using the oldest server sequence without submitting a roll', async () => {
+  const old = { ...receipt, id: 'older', sequence: 0 };
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify([old]))); vi.stubGlobal('fetch', fetcher);
+  const history = vi.fn();
+  render(<RollFeed roomId="r" receipts={[receipt as RollReceipt]} onHistory={history} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Load older rolls' }));
+  await waitFor(() => expect(history).toHaveBeenCalledWith([old]));
+  expect(fetcher).toHaveBeenCalledWith('/api/rooms/r/rolls?before=1', expect.objectContaining({ credentials: 'same-origin' }));
+  expect(fetcher.mock.calls[0][1].method).toBeUndefined();
+});
+import type { RollReceipt } from '../../src/shared/contracts.js';
+it('shows signed kept and discarded dice with the immutable total and replays without posting', () => {
+  const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
+  const accepted: RollReceipt = { ...receipt, mode: 'advantage', visibility: 'gm', dice: [{ sides: 20, value: 18, kept: true, sign: 1, termIndex: 0 }, { sides: 20, value: 3, kept: false, sign: 1, termIndex: 0 }, { sides: 6, value: 4, kept: true, sign: -1, termIndex: 1 }], flatModifier: -2, total: 12 };
+  const replay = vi.fn();
+  render(<RollCard receipt={accepted} onReplay={replay} />);
+  expect(screen.getByTestId('roll-card')).toHaveAttribute('data-total', '12');
+  expect(screen.getByText(/Discarded/)).toBeInTheDocument();
+  expect(screen.getByText('−4')).toBeInTheDocument();
+  expect(screen.getByText(/GM-only/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Replay animation' }));
+  expect(replay).toHaveBeenCalledWith(accepted);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+const receipt = { id: 'accepted', roomId: 'r', sequence: 1, authorId: 'me', authorName: 'Mira', label: 'Quick roll', originalExpression: 'd20-2', expression: '1d20-2', mode: 'normal', dice: [{ sides: 20, value: 3, kept: true, sign: 1, termIndex: 0 }], flatModifier: -2, total: 1, visibility: 'public', createdAt: '2026-10-11T12:00:00Z' };
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('preserves a failed request id for explicit retry and never double submits a pending roll', async () => {
+  let finish: (response: Response) => void = () => {};
+  const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('connection lost')).mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
+  vi.stubGlobal('fetch', fetcher);
+  const accepted = vi.fn();
+  render(<QuickRoll roomId="r" onReceipt={accepted} />);
+  fireEvent.change(screen.getByLabelText('Dice expression'), { target: { value: 'd20-2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Roll dice' }));
+  await screen.findByRole('button', { name: 'Retry same roll' });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry same roll' }));
+  expect(screen.getByRole('button', { name: 'Rolling…' })).toBeDisabled();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const bodies = fetcher.mock.calls.map(call => JSON.parse(call[1].body));
+  expect(bodies[0].requestId).toMatch(/^[\da-f-]{36}$/);
+  expect(bodies[1]).toEqual(bodies[0]);
+  finish(new Response(JSON.stringify(receipt), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  await waitFor(() => expect(accepted).toHaveBeenCalledWith(receipt));
+});
