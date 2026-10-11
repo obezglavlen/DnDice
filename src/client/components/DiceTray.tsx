@@ -114,7 +114,7 @@ export function DiceTray({ receipt, theme, enabled, replayKey = 0 }: DiceTrayPro
     aria-label="3D dice tray"
     style={{ border: `1px solid ${theme === 'parchment' ? '#9a7550' : '#6a5632'}`, borderRadius: theme === 'parchment' ? 14 : 2, overflow: 'hidden', marginBlock: 12 }}
   >
-    <div ref={host} aria-hidden="true" style={{ height: 240, width: '100%', display: allowed && phase !== 'fallback' ? 'block' : 'none' }} />
+    <div ref={host} className="dice-tray-canvas" aria-hidden="true" style={{ width: '100%', display: allowed && phase !== 'fallback' ? 'block' : 'none' }} />
     <div style={{ padding: '8px 12px' }}>
       {receipt ? <>
         <p data-testid="dice-tray-result" style={{ margin: '0 0 6px' }}>Total: {receipt.total} · {receipt.mode} · {receipt.label}</p>

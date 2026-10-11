@@ -50,3 +50,17 @@ test('lost WebGL context preserves results and subsequent rolls',async({page})=>
   await expect(page.getByTestId('roll-card')).toHaveCount(1);
   await page.getByTestId('roll-submit').click();await expect(page.getByTestId('roll-card')).toHaveCount(2);
 });
+test('larger tray fits desktop and mobile without overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setup(page);
+  await page.getByTestId('roll-expression').fill('d20');
+  await page.getByTestId('roll-submit').click();
+  await expect(page.locator('.dice-tray-canvas')).toBeVisible();
+  await expect(page.getByTestId('dice-tray')).toHaveAttribute('data-phase', 'settled', { timeout: 10000 });
+  expect(await page.locator('.dice-tray-canvas').evaluate(el => el.getBoundingClientRect().height)).toBe(280);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.locator('.dice-tray-canvas').evaluate(el => el.getBoundingClientRect().height)).toBe(260);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.locator('canvas[data-renderer="three-webgl2"]')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('larger-die-mobile.png'), fullPage: true });
+});

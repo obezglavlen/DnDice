@@ -23,7 +23,9 @@ Open `http://127.0.0.1:5173`. The API listens on port 3001; Vite proxies API and
 3. Save named action presets or enter a formula such as `d20+3` or `2d6+1d4+2`.
 4. Roll publicly or to the GM. A GM-only result is visible to its author and the GM, not other players.
 5. GM manages initiative and the shared session note. Every member has their own private note.
-6. Switch between Parchment and Obsidian or disable dice motion in personal settings.
+6. Switch among Parchment, Obsidian, Verdant, Arcane and Frost; each theme changes shapes as well as colors. Dice motion can be disabled in personal settings.
+
+Archive keeps the room and its history readable but stops new changes. A GM can instead permanently delete a room, including its invitations, rolls, initiative and notes. Deleting a character removes its sheet and saved actions and detaches it from rooms, but past roll receipts remain.
 
 Characters use explicitly entered values/modifiers; there is no implicit 2014/2024 rules automation. A preset can reference a modifier so future rolls follow saved character changes. Attack and damage steps remain explicit actions. Accepted history is immutable.
 

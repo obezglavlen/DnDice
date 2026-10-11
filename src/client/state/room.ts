@@ -1,6 +1,6 @@
 import type { Note, RoomEvent, RoomSnapshot, RollReceipt } from '../../shared/contracts.js';
-export interface RoomState { snapshot: RoomSnapshot | null; buffered: RoomEvent[]; seenReceiptIds: string[]; animationReceipt: RollReceipt | null; synchronizing: boolean }
-export const initialRoomState: RoomState = { snapshot: null, buffered: [], seenReceiptIds: [], animationReceipt: null, synchronizing: true };
+export interface RoomState { snapshot: RoomSnapshot | null; buffered: RoomEvent[]; seenReceiptIds: string[]; animationReceipt: RollReceipt | null; synchronizing: boolean; deleted: boolean }
+export const initialRoomState: RoomState = { snapshot: null, buffered: [], seenReceiptIds: [], animationReceipt: null, synchronizing: true, deleted: false };
 export type RoomAction = { type: 'snapshot'; snapshot: RoomSnapshot } | { type: 'event'; event: RoomEvent } | { type: 'history'; receipts: RollReceipt[] } | { type: 'receipt'; receipt: RollReceipt } | { type: 'sync-start' } | { type: 'private-note'; note: Note };
 export function mergeReceipts(...pages: RollReceipt[][]): RollReceipt[] {
   return [...new Map(pages.flat().map(receipt => [receipt.id, receipt])).values()].sort((a, b) => b.sequence - a.sequence);
@@ -16,6 +16,7 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
   const snapshot = state.snapshot;
   if (!snapshot || event.roomId !== snapshot.room.id) return state;
   switch (event.kind) {
+    case 'room-deleted': return state;
     case 'roll': return acceptReceipt(state, event.receipt, true);
     case 'initiative': return event.initiative.version > snapshot.initiative.version ? { ...state, snapshot: { ...snapshot, initiative: event.initiative } } : state;
     case 'shared-note': return event.note.version > snapshot.sharedNote.version ? { ...state, snapshot: { ...snapshot, sharedNote: event.note } } : state;
@@ -30,6 +31,11 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
   }
 }
 export function roomReducer(state: RoomState, action: RoomAction): RoomState {
+  if (state.deleted) return state;
+  if (action.type === 'event' && action.event.kind === 'room-deleted') {
+    if (state.snapshot && action.event.roomId !== state.snapshot.room.id) return state;
+    return { ...state, deleted: true, snapshot: null, buffered: [], animationReceipt: null, synchronizing: false };
+  }
   switch (action.type) {
     case 'private-note': return state.snapshot && action.note.version >= state.snapshot.privateNote.version ? { ...state, snapshot: { ...state.snapshot, privateNote: action.note } } : state;
     case 'sync-start': return { ...state, synchronizing: true, buffered: [] };
@@ -43,7 +49,7 @@ export function roomReducer(state: RoomState, action: RoomAction): RoomState {
         initiative: previous && previous.initiative.version > incoming.initiative.version ? previous.initiative : incoming.initiative,
         sharedNote: previous && previous.sharedNote.version > incoming.sharedNote.version ? previous.sharedNote : incoming.sharedNote,
         privateNote: previous && previous.privateNote.version > incoming.privateNote.version ? previous.privateNote : incoming.privateNote };
-      let next: RoomState = { snapshot, buffered: [], synchronizing: false,
+      let next: RoomState = { snapshot, buffered: [], synchronizing: false, deleted: false,
         seenReceiptIds: [...new Set([...(sameRoom ? state.seenReceiptIds : []), ...snapshot.rolls.map(r => r.id)])],
         animationReceipt: sameRoom ? state.animationReceipt : null };
       for (const event of state.buffered) next = applyEvent(next, event);

@@ -85,4 +85,13 @@ describe('room reconciliation', () => {
     state = roomReducer(state, { type: 'event', event: { kind: 'roll', roomId: 'room', receipt: receipt('live', 2) } });
     expect(state.snapshot?.rolls).toHaveLength(2);
   });
+  it('never resurrects a deleted room from delayed HTTP, reconnect or receipt events', () => {
+    let state = roomReducer(initialRoomState, { type: 'snapshot', snapshot: snapshot([receipt('old', 1)]) });
+    state = roomReducer(state, { type: 'event', event: { kind: 'room-deleted', roomId: 'room' } });
+    expect(state.deleted).toBe(true); expect(state.snapshot).toBeNull();
+    state = roomReducer(state, { type: 'snapshot', snapshot: snapshot() });
+    state = roomReducer(state, { type: 'sync-start' });
+    state = roomReducer(state, { type: 'receipt', receipt: receipt('late', 2) });
+    expect(state.deleted).toBe(true); expect(state.snapshot).toBeNull();
+  });
 });

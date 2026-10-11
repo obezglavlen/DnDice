@@ -1,6 +1,7 @@
 export type RollMode = 'normal' | 'advantage' | 'disadvantage';
 export type RollVisibility = 'public' | 'gm';
-export type ThemeName = 'parchment' | 'obsidian';
+export const THEME_NAMES = ['parchment', 'obsidian', 'verdant', 'arcane', 'frost'] as const;
+export type ThemeName = typeof THEME_NAMES[number];
 export interface GuestSession { id: string; displayName: string }
 export interface DiceValue { sides: number; value: number; kept: boolean; sign: 1 | -1; termIndex: number }
 export interface RollEvaluation { originalExpression: string; expression: string; mode: RollMode; dice: DiceValue[]; flatModifier: number; total: number }
@@ -23,7 +24,8 @@ export type RoomEvent =
   | { kind: 'room'; roomId: string; snapshot: RoomSnapshot }
   | { kind: 'initiative'; roomId: string; initiative: InitiativeState }
   | { kind: 'shared-note'; roomId: string; note: Note }
-  | { kind: 'presence'; roomId: string; members: RoomMember[] };
+  | { kind: 'presence'; roomId: string; members: RoomMember[] }
+  | { kind: 'room-deleted'; roomId: string };
 export interface RollRequest { expression?: string; presetId?: string; stepIndex?: number; characterId?: string; mode?: RollMode; visibility?: RollVisibility; requestId: string; label?: string }
 export type InitiativeAction =
   | { type: 'add'; name: string; initiative: number }

@@ -51,7 +51,7 @@ export async function buildApp(options: AppOptions = {}) {
   const realtime = createRealtime(app, repository, origin);
   app.addHook('onClose', async () => { if (!options.repository) repository.close(); });
   sessionRoutes(app, repository, options.production ?? false, realtime.roomChanged);
-  roomRoutes(app, repository, origin, realtime.roomChanged);
+  roomRoutes(app, repository, origin, realtime.roomChanged, realtime.roomDeleted);
   characterRoutes(app, repository, realtime.roomChanged);
   rollRoutes(app, repository, limits, receipt => realtime.publish({ kind: 'roll', roomId: receipt.roomId, receipt }), options.rollDie);
   toolRoutes(app, repository, realtime.publish);

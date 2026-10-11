@@ -27,7 +27,18 @@ test('create and join a room through the lobby controls', async ({ browser }) =>
     const gmPage = await gm.newPage();
     await gmPage.goto('/');
     await gmPage.getByTestId('room-title').fill(`Lantern ${randomUUID().slice(0, 6)}`);
-    await gmPage.getByTestId('create-room').click();
+    // Shared loopback fixtures can exhaust the real create throttle. Retry only
+    // a confirmed pre-write 429, never an ambiguous result.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const [response] = await Promise.all([
+        gmPage.waitForResponse(value => value.url().endsWith('/api/rooms') && value.request().method() === 'POST'),
+        gmPage.getByTestId('create-room').click(),
+      ]);
+      if (response.ok()) break;
+      expect(response.status()).toBe(429);
+      expect(attempt).toBeLessThan(5);
+      await gmPage.waitForTimeout(3100);
+    }
     await expect(gmPage).toHaveURL(/\/rooms\//);
     const roomId = gmPage.url().split('/rooms/')[1].split(/[?#]/)[0];
     const rotated = await gm.request.post(`/api/rooms/${roomId}/invite/rotate`);
@@ -121,4 +132,52 @@ test('GM initiative and private/shared notes remain usable across reload', async
     await expect(page.getByTestId('private-note')).toHaveValue('Keep this note private.');
     await expect(page.getByTestId('shared-note')).toHaveValue('Meet at the lantern bridge.');
   } finally { await gm.close(); }
+});
+test('delete room from journal is GM-only and requires confirmation', async ({ browser }) => {
+  const gm = await guest(browser, 'Journal GM'), player = await guest(browser, 'Journal Player');
+  try {
+    const created = await room(gm), id = created.snapshot.room.id;
+    await join(player, created.inviteUrl);
+    const a = await gm.newPage(), b = await player.newPage();
+    await Promise.all([a.goto('/'), b.goto('/')]);
+    const control = a.getByRole('button', { name: `Delete room ${created.snapshot.room.title}` });
+    await expect(control).toBeVisible();
+    await expect(b.getByRole('button', { name: `Delete room ${created.snapshot.room.title}` })).toHaveCount(0);
+    a.once('dialog', dialog => dialog.dismiss()); await control.click();
+    await expect(control).toBeVisible();
+    expect((await gm.request.get(`/api/rooms/${id}`)).ok()).toBe(true);
+    a.once('dialog', dialog => dialog.accept()); await control.click();
+    await expect(control).toHaveCount(0);
+    await b.reload(); await expect(b.getByText(created.snapshot.room.title)).toHaveCount(0);
+    expect((await gm.request.get(`/api/rooms/${id}`)).status()).toBe(404);
+  } finally { await gm.close(); await player.close(); }
+});
+test('delete character from journal detaches it but preserves past rolls', async ({ browser }) => {
+  const owner = await guest(browser, 'Sheet Owner'), other = await guest(browser, 'Other');
+  try {
+    const created = await room(owner), id = created.snapshot.room.id;
+    const data = { name: 'Removable Hero', ancestry: '', className: '', level: 1,
+      hp: 10, maxHp: 10, ac: 10, speed: 30, modifiers: {} };
+    const hero = await (await owner.request.post('/api/characters', { data })).json();
+    await owner.request.post(`/api/characters/${hero.id}/presets`, {
+      data: { name: 'Action', steps: [{ name: 'Strike', expression: 'd6', mode: 'normal' }] },
+    });
+    await owner.request.patch(`/api/rooms/${id}/character`, { data: { characterId: hero.id } });
+    const accepted = await (await owner.request.post(`/api/rooms/${id}/rolls`, {
+      data: { expression: 'd6', requestId: randomUUID() },
+    })).json();
+    const page = await owner.newPage(); await page.goto('/');
+    const button = page.getByRole('button', { name: 'Delete character Removable Hero' });
+    await expect(button).toBeVisible();
+    const otherPage = await other.newPage(); await otherPage.goto('/');
+    await expect(otherPage.getByRole('button', { name: 'Delete character Removable Hero' })).toHaveCount(0);
+    page.once('dialog', dialog => dialog.dismiss()); await button.click();
+    expect((await owner.request.get(`/api/characters/${hero.id}`)).ok()).toBe(true);
+    page.once('dialog', dialog => dialog.accept()); await button.click();
+    await expect(button).toHaveCount(0);
+    expect((await owner.request.get(`/api/characters/${hero.id}`)).status()).toBe(404);
+    const snapshot = await (await owner.request.get(`/api/rooms/${id}`)).json();
+    expect(snapshot.members[0].characterId).toBeUndefined();
+    expect(snapshot.rolls.some((roll: { id: string }) => roll.id === accepted.id)).toBe(true);
+  } finally { await owner.close(); await other.close(); }
 });

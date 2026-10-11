@@ -17,6 +17,7 @@ vi.mock('three', async importOriginal => {
     domElement: HTMLCanvasElement;
     info = { render: { calls: 0 } };
     debug = { onShaderError: null };
+    shadowMap = { enabled: false };
     constructor(options: { canvas: HTMLCanvasElement }) { if (gpu.fail) throw new Error('No WebGL2'); gpu.creates++; this.domElement = options.canvas; }
     setPixelRatio = gpu.ratio;
     setSize = vi.fn();
@@ -36,6 +37,7 @@ let hidden: boolean;
 let mediaListeners: Set<() => void>;
 let observerDisconnect: ReturnType<typeof vi.fn>;
 const canvasLabels: string[] = [];
+const rim = vi.fn();
 function frame(time: number): void {
   clock = time;
   act(() => { const work = [...frames.values()]; frames.clear(); work.forEach(callback => callback(time)); });
@@ -48,7 +50,7 @@ const renderedDice = (): import('three').Mesh[] => {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks(); gpu.creates = 0; gpu.fail = false; frames = new Map(); nextFrame = 0; clock = 0; reduced = false; hidden = false; mediaListeners = new Set(); canvasLabels.length = 0;
+  vi.clearAllMocks(); rim.mockClear(); gpu.creates = 0; gpu.fail = false; frames = new Map(); nextFrame = 0; clock = 0; reduced = false; hidden = false; mediaListeners = new Set(); canvasLabels.length = 0;
   localStorage.clear();
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++nextFrame, callback); return nextFrame; });
@@ -57,11 +59,65 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ get matches() { return reduced; }, addEventListener: (_: string, callback: () => void) => mediaListeners.add(callback), removeEventListener: (_: string, callback: () => void) => mediaListeners.delete(callback) }));
   observerDisconnect = vi.fn();
   vi.stubGlobal('ResizeObserver', class { observe = vi.fn(); disconnect = observerDisconnect; });
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((kind: string) => kind === '2d' ? ({ fillRect: vi.fn(), strokeRect: vi.fn(), drawImage: vi.fn(), fillText: (text: string) => canvasLabels.push(text), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), measureText: () => ({ width: 30 }) } as unknown as CanvasRenderingContext2D) : null);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((kind: string) => kind === '2d' ? ({ fillRect: vi.fn(), strokeRect: rim, drawImage: vi.fn(), fillText: (text: string) => canvasLabels.push(text), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), measureText: () => ({ width: 30 }) } as unknown as CanvasRenderingContext2D) : null);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('result-first real-scene tray with mocked GPU', () => {
+  it('frames a single die closely enough to remain legible on narrow trays', async () => {
+    render(<DiceTray receipt={makeReceipt('close')} theme="parchment" enabled />);
+    await waitFor(() => expect(gpu.creates).toBe(1)); frame(1600);
+    const camera = gpu.render.mock.calls.at(-1)?.[1] as import('three').OrthographicCamera;
+    expect(camera.top).toBeLessThan(3.5);
+    expect(renderedDice()[0].scale.x).toBeCloseTo(1.12);
+  });
+  it('physical dice finish has a rim, sheen and distinct discarded material', async () => {
+    const dice = [
+      { sides: 20, value: 17, kept: true, sign: 1 as const, termIndex: 0 },
+      { sides: 20, value: 2, kept: false, sign: 1 as const, termIndex: 0 },
+    ];
+    const view = render(<DiceTray receipt={makeReceipt('finish', dice)} theme="parchment" enabled />);
+    await waitFor(() => expect(gpu.creates).toBe(1)); frame(1600);
+    expect((renderedDice()[0].material as import('three').MeshPhysicalMaterial).clearcoat).toBeGreaterThan(0);
+    expect(renderedDice()[1].material).not.toBe(renderedDice()[0].material);
+    expect(rim).toHaveBeenCalled();
+    for (const theme of ['obsidian', 'verdant', 'arcane', 'frost'] as const) {
+      view.rerender(<DiceTray receipt={makeReceipt('finish', dice)} theme={theme} enabled />);
+      expect(tray()).toHaveAttribute('data-phase', 'settled');
+    }
+    expect(rim.mock.calls.length).toBeGreaterThan(20);
+  });
+  it('larger dice keep twenty meshes apart and percentile pairs atomic', async () => {
+    const dice = Array.from({ length: 20 }, () => ({ sides: 6, value: 3, kept: true, sign: 1 as const, termIndex: 0 }));
+    const view = render(<DiceTray receipt={makeReceipt('many', dice)} theme="parchment" enabled />);
+    await waitFor(() => expect(gpu.creates).toBe(1)); frame(1600);
+    const meshes = renderedDice();
+    expect(meshes).toHaveLength(20);
+    expect(meshes[0].scale.x).toBeCloseTo(1.12);
+    for (let a = 0; a < meshes.length; a++) for (let b = a + 1; b < meshes.length; b++) {
+      const dx = meshes[a].position.x - meshes[b].position.x;
+      const dz = meshes[a].position.z - meshes[b].position.z;
+      expect(Math.hypot(dx, dz)).toBeGreaterThan(2);
+    }
+    view.rerender(<DiceTray receipt={makeReceipt('percentile', [
+      { sides: 100, value: 100, kept: true, sign: 1, termIndex: 0 },
+    ])} theme="parchment" enabled />);
+    frame(3200);
+    expect(renderedDice()).toHaveLength(2);
+  });
+  it('themes change floor geometry without replacing the renderer', async () => {
+    const view = render(<DiceTray receipt={makeReceipt()} theme="parchment" enabled />);
+    await waitFor(() => expect(gpu.creates).toBe(1)); frame(1600);
+    for (const [theme, segments] of [['verdant', 48], ['arcane', 6], ['frost', 8]] as const) {
+      view.rerender(<DiceTray receipt={makeReceipt()} theme={theme} enabled />);
+      expect(tray()).toHaveAttribute('data-phase', 'settled');
+      const scene = gpu.render.mock.calls.at(-1)?.[0] as Scene;
+      const floor = scene.children.find(child => child.type === 'Mesh' && !child.userData.isDie) as import('three').Mesh;
+      expect(floor.geometry.type).toBe('CylinderGeometry');
+      expect((floor.geometry as import('three').CylinderGeometry).parameters.radialSegments).toBe(segments);
+      expect(gpu.creates).toBe(1);
+    }
+  });
   it('lazy-creates one renderer on the first enabled receipt, renders real numbered meshes, then stops idle', async () => {
     const view = render(<DiceTray receipt={null} theme="parchment" enabled />);
     expect(tray()).toHaveAttribute('data-phase', 'idle');

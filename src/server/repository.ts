@@ -67,6 +67,15 @@ export class Repository {
     this.requireMember(roomId, sessionId, true, true);
     this.db.prepare('UPDATE rooms SET archived=1,version=version+1 WHERE id=?').run(roomId);
   }
+  deleteRoom(roomId: string, sessionId: string): void {
+    this.transaction(() => {
+      // Archived rooms remain removable by their GM.
+      this.requireMember(roomId, sessionId, false, true);
+      this.db.prepare('DELETE FROM rolls WHERE room_id=?').run(roomId);
+      this.db.prepare('DELETE FROM memberships WHERE room_id=?').run(roomId);
+      this.db.prepare('DELETE FROM rooms WHERE id=?').run(roomId);
+    });
+  }
   selectCharacter(roomId: string, sessionId: string, characterId: string | null) {
     this.transaction(() => {
       this.requireMember(roomId, sessionId, true);

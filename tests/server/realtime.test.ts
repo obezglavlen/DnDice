@@ -101,3 +101,18 @@ it('SQLite failure cannot reach subscribed clients as an accepted roll', async (
     expect(events.filter(e => e.kind === 'roll')).toHaveLength(0);
   } finally { await app.close(); apps.splice(apps.indexOf(app),1); repo.close(); }
 });
+it('delete event reaches subscribed members only after committed deletion', async () => {
+  const { app, gm, player, stranger, id, address } = await setup();
+  const gs = await connect(address, gm.cookie), ps = await connect(address, player.cookie);
+  const ge: RoomEvent[] = [], pe: RoomEvent[] = [];
+  gs.on('room:event', event => ge.push(event)); ps.on('room:event', event => pe.push(event));
+  await subscribe(gs, id); await subscribe(ps, id);
+  expect((await app.inject({ method: 'DELETE', url: `/api/rooms/${id}`, headers: { cookie: stranger.cookie } })).statusCode).toBe(403);
+  expect(ge.some(event => event.kind === 'room-deleted')).toBe(false);
+  expect((await app.inject({ method: 'DELETE', url: `/api/rooms/${id}`, headers: { cookie: gm.cookie } })).statusCode).toBe(204);
+  await expect.poll(() => ge.filter(event => event.kind === 'room-deleted').length).toBe(1);
+  await expect.poll(() => pe.filter(event => event.kind === 'room-deleted').length).toBe(1);
+  expect(ge.find(event => event.kind === 'room-deleted')).toEqual({ kind: 'room-deleted', roomId: id });
+  expect(JSON.stringify(pe.filter(event => event.kind === 'room-deleted'))).not.toContain('privateNote');
+  expect((await subscribe(ps, id)).error?.code).toBe('NOT_FOUND');
+});

@@ -44,3 +44,33 @@ test('reduced motion preserves receipts without moving 3D dice',async({page})=>{
   await expect(page.locator('[data-phase="rolling"]')).toHaveCount(0);
   await expect(page.locator('canvas[data-renderer="three-webgl2"]')).toHaveCount(0);
 });
+test('all five personal themes change shapes and colors on desktop and mobile', async ({ page }) => {
+  await setup(page);
+  await page.getByTestId('roll-expression').fill('d20');
+  await page.getByTestId('roll-submit').click();
+  await expect(page.getByTestId('dice-tray')).toHaveAttribute('data-phase', 'settled', { timeout: 10000 });
+  const shapes = new Set<string>(), colors = new Set<string>();
+  for (const theme of ['parchment', 'obsidian', 'verdant', 'arcane', 'frost']) {
+    await page.getByTestId('theme-select').selectOption(theme);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await expect(page.getByTestId('dice-tray')).toHaveAttribute('data-phase', 'settled');
+    await expect(page.locator('canvas[data-renderer="three-webgl2"]')).toBeVisible();
+    const result = await page.getByTestId('roll-submit').evaluate(el => ({
+      radius: getComputedStyle(el).borderRadius,
+      color: getComputedStyle(el).backgroundColor,
+    }));
+    shapes.add(result.radius); colors.add(result.color);
+    await page.screenshot({ path: test.info().outputPath(`${theme}-desktop.png`), fullPage: true });
+  }
+  expect(shapes.size).toBe(5); expect(colors.size).toBe(5);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const theme of ['parchment', 'obsidian', 'verdant', 'arcane', 'frost']) {
+    await page.getByTestId('theme-select').selectOption(theme);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`${theme}-mobile.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.reload(); await expect(page.getByTestId('theme-select')).toHaveValue('frost');
+});

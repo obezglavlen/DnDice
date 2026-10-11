@@ -1,6 +1,6 @@
 import {
   BoxGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight,
-  HemisphereLight, LinearFilter, Mesh, MeshStandardMaterial, OrthographicCamera,
+  HemisphereLight, LinearFilter, Mesh, MeshPhysicalMaterial, OrthographicCamera,
   Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import type { RollReceipt, ThemeName } from '../../shared/contracts';
@@ -20,10 +20,15 @@ export interface DiceScene {
   dispose(): void;
 }
 const PALETTES = {
-  parchment: { die: '#fff3d8', ink: '#271b14', tray: 0x886044, background: 0xe8d4b0 },
-  obsidian: { die: '#242930', ink: '#ffe2a1', tray: 0x171b23, background: 0x101319 },
+  parchment: { die: '#fff3d8', ink: '#271b14', tray: 0x886044, background: 0xe8d4b0, edge: '#c7ae82' },
+  obsidian: { die: '#242930', ink: '#ffe2a1', tray: 0x171b23, background: 0x101319, edge: '#a68757' },
+  verdant: { die: '#f2f5dc', ink: '#253c25', tray: 0x61795b, background: 0xd4e2ca, edge: '#94a88d' },
+  arcane: { die: '#503866', ink: '#fff3d9', tray: 0x32213f, background: 0x1d142d, edge: '#9e7bb5' },
+  frost: { die: '#e9f8fc', ink: '#19455d', tray: 0x76a7bd, background: 0xcce4ed, edge: '#a3c8d4' },
 };
 const CELL = 128;
+const DIE_SCALE = 1.12;
+const DIE_PITCH = 2.8;
 
 export function createFaceTexture(label: string, theme: ThemeName): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -32,6 +37,9 @@ export function createFaceTexture(label: string, theme: ThemeName): CanvasTextur
   if (!context) throw new Error('Dice label canvas unavailable');
   context.fillStyle = PALETTES[theme].die;
   context.fillRect(0, 0, CELL, CELL);
+  context.strokeStyle = PALETTES[theme].edge;
+  context.lineWidth = 4;
+  context.strokeRect(5, 5, CELL - 10, CELL - 10);
   context.fillStyle = PALETTES[theme].ink;
   context.textAlign = 'center'; context.textBaseline = 'middle';
   const lines = label.split('\n');
@@ -63,7 +71,7 @@ export function createLabelAtlas(model: DiceModel, theme: ThemeName): CanvasText
   return texture;
 }
 
-interface Resource { model: DiceModel; atlas: CanvasTexture; kept: MeshStandardMaterial; discarded: MeshStandardMaterial; standard: boolean }
+interface Resource { model: DiceModel; atlas: CanvasTexture; kept: MeshPhysicalMaterial; discarded: MeshPhysicalMaterial; standard: boolean }
 interface MovingDie { mesh: Mesh; end: Vector3; target: Quaternion }
 
 export function createDiceScene(host: HTMLElement, options: { theme: ThemeName; onState: (state: SceneState) => void }): DiceScene {
@@ -107,7 +115,7 @@ export function createDiceScene(host: HTMLElement, options: { theme: ThemeName; 
     canvas.removeEventListener('webglcontextlost', contextLost);
     observer?.disconnect();
     clearResources();
-    if (floor) { floor.geometry.dispose(); (floor.material as MeshStandardMaterial).dispose(); }
+    if (floor) { floor.geometry.dispose(); (floor.material as MeshPhysicalMaterial).dispose(); }
     scene.clear(); moving = [];
     renderer.dispose();
     // Lose this owned context after removing listeners, so its loss cannot
@@ -130,8 +138,8 @@ export function createDiceScene(host: HTMLElement, options: { theme: ThemeName; 
       try { atlas = createLabelAtlas(model, theme); } catch (error) { model.geometry.dispose(); throw error; }
       resource = {
         model, atlas, standard,
-        kept: new MeshStandardMaterial({ map: atlas, roughness: 0.6, metalness: 0.05 }),
-        discarded: new MeshStandardMaterial({ map: atlas, color: 0x777777, roughness: 0.9 }),
+        kept: new MeshPhysicalMaterial({ map: atlas, roughness: 0.3, metalness: 0.08, clearcoat: 0.55, clearcoatRoughness: 0.19 }),
+        discarded: new MeshPhysicalMaterial({ map: atlas, color: 0x777777, roughness: 0.7, clearcoat: 0.12 }),
       };
       resources.set(key, resource);
     }
@@ -143,14 +151,14 @@ export function createDiceScene(host: HTMLElement, options: { theme: ThemeName; 
     const rows = Math.ceil(count / columns) || 1;
     moving.forEach((die, i) => {
       const inRow = Math.min(columns, count - Math.floor(i / columns) * columns);
-      die.end.x = (i % columns - (inRow - 1) / 2) * 2.5;
-      die.end.z = (Math.floor(i / columns) - (rows - 1) / 2) * 2.5;
+      die.end.x = (i % columns - (inRow - 1) / 2) * DIE_PITCH;
+      die.end.z = (Math.floor(i / columns) - (rows - 1) / 2) * DIE_PITCH;
     });
-    const floorWidth = Math.max(8, columns * 2.5 + 2);
-    const floorDepth = Math.max(5.5, rows * 2.5 + 2);
+    const floorWidth = Math.max(4, columns * DIE_PITCH + 1.2);
+    const floorDepth = Math.max(3.8, rows * DIE_PITCH + 1.2);
     floor?.scale.set(floorWidth, 1, floorDepth);
     const aspect = width / height;
-    const halfHeight = Math.max(3.5, floorDepth * 0.48 + 1.3, floorWidth / (aspect * 2) + 1.3);
+    const halfHeight = Math.max(2.8, floorDepth * 0.48 + 1.3, floorWidth / (aspect * 2) + 1.3);
     camera.left = -halfHeight * aspect; camera.right = halfHeight * aspect;
     camera.top = halfHeight; camera.bottom = -halfHeight; camera.updateProjectionMatrix();
   }
@@ -161,12 +169,14 @@ export function createDiceScene(host: HTMLElement, options: { theme: ThemeName; 
     for (const die of buildVisualDice(receipt).dice) {
       const { key, resource } = resourceFor(die); used.add(key);
       const mesh = new Mesh(resource.model.geometry, die.kept ? resource.kept : resource.discarded);
+      mesh.scale.setScalar(DIE_SCALE);
+      mesh.castShadow = true;
       mesh.name = `d${die.sides}:${die.value}${die.part ? `:${die.part}` : ''}`;
       const target = finalOrientation(resource.model, die.faceValue);
       mesh.userData = { isDie: true, receiptId: receipt.id, sides: die.sides, value: die.value, faceValue: die.faceValue, part: die.part, kept: die.kept, sign: die.sign, termIndex: die.termIndex };
       const position = resource.model.geometry.getAttribute('position');
       let lowest = 0;
-      for (let i = 0; i < position.count; i++) lowest = Math.min(lowest, new Vector3().fromBufferAttribute(position, i).applyQuaternion(target).y);
+      for (let i = 0; i < position.count; i++) lowest = Math.min(lowest, new Vector3().fromBufferAttribute(position, i).multiplyScalar(DIE_SCALE).applyQuaternion(target).y);
       moving.push({ mesh, target, end: new Vector3(0, -lowest + 0.02, 0) }); scene.add(mesh);
     }
     // Standard meshes/atlases are reusable; custom numbered tokens are bounded
@@ -234,17 +244,23 @@ export function createDiceScene(host: HTMLElement, options: { theme: ThemeName; 
   }
   function contextLost(event: Event): void { event.preventDefault(); fail(); }
   function makeFloor(): void {
-    if (floor) { scene.remove(floor); floor.geometry.dispose(); (floor.material as MeshStandardMaterial).dispose(); }
-    const geometry = theme === 'parchment' ? new CylinderGeometry(0.65, 0.67, 0.22, 48) : new BoxGeometry(1, 0.22, 1);
-    floor = new Mesh(geometry, new MeshStandardMaterial({ color: PALETTES[theme].tray, roughness: 0.95 }));
+    if (floor) { scene.remove(floor); floor.geometry.dispose(); (floor.material as MeshPhysicalMaterial).dispose(); }
+    const segments = theme === 'arcane' ? 6 : theme === 'frost' ? 8 : 48;
+    const geometry = theme === 'obsidian'
+      ? new BoxGeometry(1, 0.22, 1)
+      : new CylinderGeometry(0.65, 0.67, 0.22, segments);
+    floor = new Mesh(geometry, new MeshPhysicalMaterial({ color: PALETTES[theme].tray, roughness: 0.95 }));
+    floor.receiveShadow = true;
     floor.position.y = -0.12; scene.add(floor); scene.background = new Color(PALETTES[theme].background);
   }
   try {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.outputColorSpace = SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
     renderer.debug.onShaderError = () => { throw new Error('Dice shader unavailable'); };
     scene.add(new HemisphereLight(0xfff4dc, 0x333645, 2.2));
-    const light = new DirectionalLight(0xffffff, 2.5); light.position.set(-3, 9, 6); scene.add(light);
+    const light = new DirectionalLight(0xffffff, 2.5); light.position.set(-3, 9, 6);
+    light.castShadow = true; light.shadow.mapSize.set(512, 512); scene.add(light);
     makeFloor(); host.appendChild(canvas);
     canvas.addEventListener('webglcontextlost', contextLost);
     document.addEventListener('visibilitychange', visibility);

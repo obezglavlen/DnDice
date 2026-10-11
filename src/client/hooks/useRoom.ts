@@ -38,7 +38,13 @@ export function useRoom(roomId: string) {
     socket.on('connect', subscribe);
     socket.on('disconnect', () => { if (alive) { ++subscription; setConnected(false); } });
     socket.on('connect_error', () => { if (alive) { setConnected(false); setError('Connection unavailable. Saved state is readable; changes are not queued.'); } });
-    socket.on('room:event', (event: RoomEvent) => { if (alive && event.roomId === roomId) dispatch({ type: 'event', event }); });
+    socket.on('room:event', (event: RoomEvent) => {
+      if (!alive || event.roomId !== roomId) return;
+      dispatch({ type: 'event', event });
+      if (event.kind === 'room-deleted') {
+        socket.disconnect(); setConnected(false); setError('This room was permanently removed.');
+      }
+    });
     // HTTP supplies an early readable view. It must never overwrite a newer socket acknowledgement.
     const controller = new AbortController();
     void api<RoomSnapshot>(`/api/rooms/${encodeURIComponent(roomId)}`, { signal: controller.signal }).then(snapshot => {

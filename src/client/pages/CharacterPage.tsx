@@ -47,7 +47,7 @@ export function CharacterPage({ characterId, onSaved, onNavigate }: CharacterPag
     catch (failure) { setError(errorMessage(failure)); } finally { setPending(false); }
   }
   async function remove() {
-    if (!saved || !window.confirm(`Delete ${saved.name} and its actions? This cannot be undone.`)) return;
+    if (!saved || !window.confirm(`Delete ${saved.name} and its actions? It leaves all rooms; past rolls remain. This cannot be undone.`)) return;
     setPending(true);
     try { await api(`/api/characters/${encodeURIComponent(saved.id)}`, json('DELETE', { version: saved.version })); setDraft(emptySheet); setSaved(null); onNavigate?.('/'); }
     catch (failure) { setError(errorMessage(failure)); } finally { setPending(false); }

@@ -57,6 +57,11 @@ export function createRealtime(app: FastifyInstance, repo: Repository, origin: s
     // Snapshot projection belongs to each recipient, never to the mutating caller.
     for (const socket of recipients(roomId)) socket.emit('room:event', { kind: 'room', roomId, snapshot: repo.snapshot(roomId, current(socket).id) });
   }
+  function roomDeleted(roomId: string) {
+    if (closing) return;
+    io.to(publicGroup(roomId)).emit('room:event', { kind: 'room-deleted', roomId } satisfies RoomEvent);
+    io.in(publicGroup(roomId)).socketsLeave(publicGroup(roomId));
+  }
   io.use((socket, next) => {
     try { current(socket); next(); }
     catch { next(new Error('A valid guest session is required')); }
@@ -85,5 +90,5 @@ export function createRealtime(app: FastifyInstance, repo: Repository, origin: s
   });
   app.addHook('preClose', async () => { closing = true; io.local.disconnectSockets(true); });
   app.addHook('onClose', async () => { await new Promise<void>(resolve => io.close(() => resolve())); repo.presence = () => false; });
-  return { io, publish, roomChanged };
+  return { io, publish, roomChanged, roomDeleted };
 }

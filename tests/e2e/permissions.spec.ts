@@ -52,3 +52,28 @@ test('rotated invitations reject new joins and archive rejects new rolls',async(
     expect((await player.request.get(`/api/rooms/${id}`)).ok()).toBeTruthy();
   }finally{await gm.close();await player.close();}
 });
+test('GM can delete archived room and live player loses controls', async ({ browser }) => {
+  const gm = await browser.newContext({ baseURL: BASE });
+  const player = await browser.newContext({ baseURL: BASE });
+  try {
+    await gm.request.post('/api/session', { data: { displayName: 'GM' } });
+    await player.request.post('/api/session', { data: { displayName: 'Player' } });
+    const { snapshot, inviteUrl } = await browserRoom(gm.request, 'Delete room test');
+    const id = snapshot.room.id;
+    await player.request.post('/api/rooms/join', { data: { token: new URLSearchParams(new URL(inviteUrl).hash.slice(1)).get('invite') } });
+    const a = await gm.newPage(), b = await player.newPage();
+    await Promise.all([a.goto(`/rooms/${id}`), b.goto(`/rooms/${id}`)]);
+    await a.getByText('Room & invitation controls').click();
+    await expect(b.getByTestId('delete-room')).toHaveCount(0);
+    a.once('dialog', dialog => dialog.accept());
+    await a.getByRole('button', { name: 'Archive room' }).click();
+    await expect(a.getByText(/This room is archived/)).toBeVisible();
+    a.once('dialog', dialog => dialog.accept());
+    await a.getByTestId('delete-room').click();
+    await expect(a.getByText('This room was permanently removed.')).toBeVisible();
+    await expect(b.getByText('This room was permanently removed.')).toBeVisible();
+    await expect(b.getByTestId('roll-submit')).toHaveCount(0);
+    expect((await gm.request.get(`/api/rooms/${id}`)).status()).toBe(404);
+    expect((await player.request.get(`/api/rooms/${id}`)).status()).toBe(404);
+  } finally { await gm.close(); await player.close(); }
+});
